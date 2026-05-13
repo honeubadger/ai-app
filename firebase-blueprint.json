@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile and settings",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "settings": {
+          "type": "object",
+          "properties": {
+            "theme": { "type": "string", "enum": ["dark", "light"] },
+            "accentColor": { "type": "string" },
+            "fontSize": { "type": "string" },
+            "fontAlignment": { "type": "string", "enum": ["left", "center", "right"] },
+            "hourGrouping": { "type": "number", "description": "Group hours in blocks (e.g., 3 for 3-hour blocks)" }
+          }
+        }
+      },
+      "required": ["userId", "email"]
+    },
+    "Plan": {
+      "title": "Weekly Plan",
+      "description": "A shared weekly planning board",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "collaborators": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId"]
+    },
+    "Event": {
+      "title": "Planner Event",
+      "description": "An entry in the weekly planner",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "dayIndex": { "type": "number", "description": "0 for Monday, 6 for Sunday" },
+        "startHour": { "type": "number" },
+        "duration": { "type": "number" },
+        "color": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "dayIndex", "startHour", "duration"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Users settings and profile"
+    },
+    "plans/{planId}": {
+      "schema": "Plan",
+      "description": "Main plan documents"
+    },
+    "plans/{planId}/events/{eventId}": {
+      "schema": "Event",
+      "description": "Individual items in a plan"
+    }
+  }
+}

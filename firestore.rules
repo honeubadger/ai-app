@@ -1,0 +1,102 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['userId', 'email']) &&
+             data.userId == request.auth.uid &&
+             data.email is string && data.email.size() <= 256 &&
+             (!data.keys().contains('displayName') || (data.displayName is string && data.displayName.size() <= 128)) &&
+             (!data.keys().contains('photoURL') || (data.photoURL is string && data.photoURL.size() <= 512));
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['name', 'ownerId']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.ownerId == request.auth.uid &&
+             (!data.keys().contains('collaborators') || (data.collaborators is list && data.collaborators.size() <= 20));
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'dayIndex', 'startHour', 'duration']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.dayIndex is int && data.dayIndex >= 0 && data.dayIndex <= 6 &&
+             data.startHour is int && data.startHour >= 0 && data.startHour <= 23 &&
+             data.duration is int && data.duration > 0 && data.duration <= 24;
+    }
+
+    // --- Collections ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) && isValidUser(incoming()) && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'settings']);
+    }
+
+    match /plans/{planId} {
+      function canViewPlan() {
+        return isSignedIn() && (existing().ownerId == request.auth.uid || request.auth.uid in existing().collaborators);
+      }
+      
+      allow get: if canViewPlan();
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.collaborators);
+      
+      allow create: if isSignedIn() && isValidPlan(incoming());
+      allow update: if isSignedIn() && (
+        // Owner can edit everything
+        (existing().ownerId == request.auth.uid && isValidPlan(incoming()) && 
+         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'collaborators'])) ||
+        // Collaborators can only read (or if we wanted them to edit name, we would add it here)
+        false
+      );
+      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      // Subcollection: Events
+      match /events/{eventId} {
+        function canManageEvents() {
+          let plan = get(/databases/$(database)/documents/plans/$(planId)).data;
+          return isSignedIn() && (plan.ownerId == request.auth.uid || request.auth.uid in plan.collaborators);
+        }
+
+        allow list, get: if canManageEvents();
+        allow create: if canManageEvents() && isValidEvent(incoming());
+        allow update: if canManageEvents() && isValidEvent(incoming());
+        allow delete: if canManageEvents();
+      }
+    }
+  }
+}
